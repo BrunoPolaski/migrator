@@ -184,6 +184,21 @@ func migrationUp(conn *sql.DB) {
 	greenBackground(fmt.Sprintf("Completed migrations:\n - %s\n", strings.Join(completed, "\n - ")))
 }
 
+func appliedDownFiles(files, migrations []string, limit int) []string {
+	var applied []string
+	for _, file := range files {
+		if contains(filepath.Base(strings.Replace(file, "_down.sql", "_up.sql", 1)), migrations) {
+			applied = append(applied, file)
+		}
+	}
+
+	if limit > 0 && limit < len(applied) {
+		return applied[len(applied)-limit:]
+	}
+
+	return applied
+}
+
 func migrationDown(conn *sql.DB) {
 	if path == "" {
 		path = "internal/config/migrations"
@@ -196,18 +211,18 @@ func migrationDown(conn *sql.DB) {
 	}
 
 	slices.Sort(files)
+
+	limit := 0
 	if len(os.Args) > 2 {
-		migrationsToRollback, err := strconv.Atoi(os.Args[2])
-		if err != nil {
-			fmt.Printf("Error converting argument to int: \n\n%v\n", err)
+		limit, err = strconv.Atoi(os.Args[2])
+		if err != nil || limit < 1 {
+			fmt.Printf("Invalid number of migrations to roll back: %s\n", os.Args[2])
 			return
-		}
-		if migrationsToRollback < len(files) {
-			files = files[migrationsToRollback:]
 		}
 	}
 
 	migrations := readMigrationsMetadata(conn)
+	files = appliedDownFiles(files, migrations, limit)
 	var completed []string
 
 	var migrationErr error
