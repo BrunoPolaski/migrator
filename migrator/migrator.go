@@ -10,11 +10,48 @@ import (
 	"strconv"
 	"strings"
 
-	_ "github.com/go-sql-driver/mysql"
-	_ "github.com/lib/pq"
+	"github.com/go-sql-driver/mysql"
+	"github.com/lib/pq"
 )
 
 var path string
+
+type dialect int
+
+const (
+	dialectUnknown dialect = iota
+	dialectMySQL
+	dialectPostgres
+)
+
+var currentDialect dialect
+
+func detectDialect(conn *sql.DB) dialect {
+	switch conn.Driver().(type) {
+	case *mysql.MySQLDriver:
+		return dialectMySQL
+	case *pq.Driver:
+		return dialectPostgres
+	default:
+		return dialectUnknown
+	}
+}
+
+func (d dialect) idColumn() string {
+	if d == dialectPostgres {
+		return "id SERIAL PRIMARY KEY"
+	}
+
+	return "id INT AUTO_INCREMENT PRIMARY KEY"
+}
+
+func (d dialect) placeholder() string {
+	if d == dialectPostgres {
+		return "$1"
+	}
+
+	return "?"
+}
 
 func Exec(conn *sql.DB, migrationsPath string) {
 	path = migrationsPath
@@ -34,6 +71,12 @@ func Exec(conn *sql.DB, migrationsPath string) {
 	}
 
 	if migrationFunc, exists := argToFunction[os.Args[1]]; exists {
+		currentDialect = detectDialect(conn)
+		if currentDialect == dialectUnknown {
+			fmt.Printf("Unsupported database driver %T. Use mysql or postgres.\n", conn.Driver())
+			return
+		}
+
 		if err := conn.Ping(); err != nil {
 			panic(err.Error())
 		}
@@ -50,14 +93,14 @@ func Exec(conn *sql.DB, migrationsPath string) {
 func readMigrationsMetadata(conn *sql.DB) []string {
 	var migrations []string
 
-	table := `
+	table := fmt.Sprintf(`
 		CREATE TABLE IF NOT EXISTS migrations (
-			id INT AUTO_INCREMENT PRIMARY KEY,
+			%s,
 			name VARCHAR(255) NOT NULL,
 			description VARCHAR(255),
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)
-	`
+	`, currentDialect.idColumn())
 
 	_, err := conn.Exec(table)
 	if err != nil {
@@ -109,12 +152,12 @@ func runMigration(tx *sql.Tx, file string) error {
 	if os.Args[1] == "migration-up" {
 		fmt.Printf("Migration %s ran successfully\n", filepath.Base(file))
 
-		_, err = tx.Exec("INSERT INTO migrations (name) VALUES (?)", filepath.Base(file))
+		_, err = tx.Exec("INSERT INTO migrations (name) VALUES ("+currentDialect.placeholder()+")", filepath.Base(file))
 		if err != nil {
 			return fmt.Errorf("error inserting migration %s into database: \n\n%v", file, err)
 		}
 	} else {
-		_, err = tx.Exec("DELETE FROM migrations WHERE name = ?", filepath.Base(strings.Replace(file, "_down.sql", "_up.sql", 1)))
+		_, err = tx.Exec("DELETE FROM migrations WHERE name = "+currentDialect.placeholder(), filepath.Base(strings.Replace(file, "_down.sql", "_up.sql", 1)))
 		if err != nil {
 			return fmt.Errorf("error deleting migration %s from database: \n\n%v", file, err)
 		}
