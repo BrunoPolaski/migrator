@@ -24,6 +24,7 @@ func Exec(conn *sql.DB, migrationsPath string) {
 
 	if len(os.Args) < 2 {
 		fmt.Println("Usage: go run main.go migration-<up|down|status|init>")
+		return
 	}
 
 	argToFunction := map[string]func(*sql.DB){
