@@ -176,6 +176,11 @@ func migrationUp(conn *sql.DB) {
 		return
 	}
 
+	if err := tx.Commit(); err != nil {
+		redBackground(fmt.Sprintf("Error committing transaction: \n\n%v", err))
+		return
+	}
+
 	greenBackground(fmt.Sprintf("Completed migrations:\n - %s\n", strings.Join(completed, "\n - ")))
 }
 
@@ -239,6 +244,11 @@ func migrationDown(conn *sql.DB) {
 			return
 		}
 		greenBackground("No migrations to roll back!!! XD")
+		return
+	}
+
+	if err := tx.Commit(); err != nil {
+		redBackground(fmt.Sprintf("Error committing transaction: \n\n%v", err))
 		return
 	}
 
