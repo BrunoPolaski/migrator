@@ -178,3 +178,11 @@ func captureStdout(t *testing.T, f func()) string {
 	b, _ := io.ReadAll(r)
 	return string(b)
 }
+
+func TestExecWithoutArgsReturns(t *testing.T) {
+	old := os.Args
+	defer func() { os.Args = old }()
+	os.Args = []string{"prog"}
+
+	Exec(nil, "")
+}
